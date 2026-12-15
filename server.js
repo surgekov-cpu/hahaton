@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { createServer } from "node:http";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import {
   randomBytes,
   randomUUID,
@@ -20,8 +20,10 @@ import {
   preview,
   notice,
 } from "./workflow.js";
-const port = Number(process.env.PORT || 3000),
-  folder = process.env.WFM_DATA || "data";
+let port = Number(process.env.PORT || 3000);
+const folder = process.env.WFM_DATA || "data";
+const launchToken = process.env.WFM_LAUNCH_TOKEN;
+const launchState = process.env.WFM_LAUNCH_STATE;
 mkdirSync(folder, { recursive: true });
 const secret = () => randomBytes(20).toString("hex");
 const digest = (v) => createHash("sha256").update(String(v)).digest("hex");
@@ -486,7 +488,7 @@ function run(req, res, path, b, url) {
     throw e;
   }
 }
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader(
     "Content-Security-Policy",
@@ -500,6 +502,19 @@ createServer(async (req, res) => {
     );
     const url = new URL(req.url, "http://localhost"),
       path = url.pathname;
+    if (path === "/_launcher") {
+      if (!launchToken || req.headers["x-launch-token"] !== launchToken) deny();
+      if (req.method === "GET") return res.end(JSON.stringify({ pid: process.pid }));
+      if (req.method !== "POST" || req.headers.origin) deny();
+      res.end(JSON.stringify({ stopping: true }));
+      server.close(() => {
+        work.db.close();
+        sandbox.db.close();
+        process.exit(0);
+      });
+      server.closeIdleConnections();
+      return;
+    }
     if (Object.hasOwn(files, path)) {
       res.setHeader(
         "Content-Type",
@@ -551,6 +566,22 @@ createServer(async (req, res) => {
     res.statusCode = e.status || 400;
     res.end(JSON.stringify({ error: e.message }));
   }
-}).listen(port, "127.0.0.1", () =>
-  console.log("Смена · http://127.0.0.1:" + port),
-);
+});
+server.on("error", (e) => {
+  if (launchToken && e.code === "EADDRINUSE" && port !== 0) {
+    port = 0;
+    server.listen(0, "127.0.0.1");
+  } else {
+    console.error(e);
+    process.exit(1);
+  }
+});
+server.on("listening", () => {
+  port = server.address().port;
+  if (launchToken && launchState) {
+    writeFileSync(launchState + ".tmp", JSON.stringify({ port, pid: process.pid, token: launchToken }));
+    renameSync(launchState + ".tmp", launchState);
+  }
+  console.log("Смена · http://127.0.0.1:" + port);
+});
+server.listen(port, "127.0.0.1");

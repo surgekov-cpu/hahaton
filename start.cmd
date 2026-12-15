@@ -10,7 +10,5 @@ if not exist node_modules\read-excel-file (
   call npm ci --no-fund --no-audit
   if errorlevel 1 (pause & exit /b 1)
 )
-if not defined PORT set "PORT=3000"
-echo Open http://127.0.0.1:%PORT% in your browser
-node server.js
-pause
+node launcher.js start
+if errorlevel 1 pause
