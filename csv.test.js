@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { demo, coverage, key } from "./public/model.js";
-import { csv, exportRows } from "./public/csv.js";
+import { csv, exportRows, calculationMeta, withCalculationMeta } from "./public/csv.js";
 test("Daily coverage CSV matches model and respects filters", () => {
   const m=demo(), date=m.days[0], dept=m.people[0].dept;
   m.mode="day";
@@ -33,4 +33,19 @@ test("Shift export, Excel encoding, and formula injection protection",()=>{
   assert.equal(rows.length,5);
   assert.equal(rows[1][0],date);
   assert.equal(csv([["ФИО",1.5,-1,'=1+1','a"b',null]]),'\uFEFF"ФИО";1,5;-1;"\'=1+1";"a""b";\r\n');
+});
+
+test("Export identifies the same snapshot and distinguishes stale calculations", () => {
+  const m=demo();
+  assert.equal(calculationMeta(m,1).status,"Расчёт не выполнен");
+  m.calculation={id:"calc-1",at:"2026-12-15T00:00:00Z"};
+  m.snapshotId="snapshot-1"; m.dirty=false;
+  const fresh=calculationMeta(m,2);
+  assert.equal(fresh.actual,true);
+  m.dirty=true; m.snapshotId="snapshot-2";
+  const stale=calculationMeta(m,3);
+  assert.equal(stale.actual,false);
+  assert.equal(stale.calculationId,fresh.calculationId);
+  assert.notEqual(stale.snapshotId,fresh.snapshotId);
+  assert.deepEqual(withCalculationMeta([["Дата"],["2026-12-15"]],stale)[1].slice(1),[3,"snapshot-2",null,"calc-1","2026-12-15T00:00:00Z","Требуется пересчёт"]);
 });

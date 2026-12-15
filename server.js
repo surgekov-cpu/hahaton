@@ -61,10 +61,18 @@ function store(path) {
   const latest = () => db.prepare("SELECT max(id) id FROM versions").get().id;
   const model = (id = latest()) =>
     JSON.parse(db.prepare("SELECT body FROM versions WHERE id=?").get(id).body);
-  const save = (title, m) =>
-    db
-      .prepare("INSERT INTO versions(stamp,title,body) VALUES(?,?,?)")
-      .run(new Date().toISOString(), title, JSON.stringify(validate(m)));
+  const save = (title, m) => {
+    const stamp = new Date().toISOString();
+    const previous = latest() ? model() : null;
+    const calculation = title === "Автоматический расчёт"
+      ? { id: randomUUID(), at: stamp }
+      : title === "Демонстрационные данные" || title === "Импорт Excel"
+        ? null : previous?.calculation ?? null;
+    const snapshot = { ...m, calculation, snapshotId: randomUUID(), snapshotAt: stamp,
+      dirty: title !== "Автоматический расчёт" };
+    return db.prepare("INSERT INTO versions(stamp,title,body) VALUES(?,?,?)")
+      .run(stamp, title, JSON.stringify(validate(snapshot)));
+  };
   const persist = (s) =>
     db
       .prepare("INSERT OR REPLACE INTO workspace VALUES(1,?)")
@@ -317,7 +325,7 @@ function run(req, res, path, b, url) {
       syncPeople(s, fresh, true);
       publish(s, fresh, { from: fresh.days[0], to: fresh.days.at(-1), teams: depts(fresh) }, latest());
       audit("Сброс демонстрационных данных");
-      return { id: latest(), m: fresh, history: db.prepare("SELECT id,stamp,title FROM versions ORDER BY id DESC").all() };
+      return { id: latest(), m: model(), history: db.prepare("SELECT id,stamp,title FROM versions ORDER BY id DESC").all() };
     }
     if (path === "/panel")
       return {

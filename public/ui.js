@@ -1,4 +1,4 @@
-import { csv, exportRows } from "./csv.js";
+import { csv, exportRows, calculationMeta, withCalculationMeta } from "./csv.js";
 import {
   slots,
   time,
@@ -827,12 +827,24 @@ function config() {
     '</div><div class="card pad"><h2>Правила планирования</h2><p>08:00–20:00 · шаг 30 минут · смена до 9 часов · до 40 рабочих часов с понедельника по воскресенье.</p><p>Перерыв до 4 часов работы не назначается. Для смен до 8 часов включительно — 30 минут, свыше 8 часов — 60 минут.</p><p>В режиме «Постоянная по интервалам» численность на день применяется к каждому получасу. Этот режим моделирует равномерную нагрузку.</p></div>'
   );
 }
+function calculationBanner() {
+  const meta = calculationMeta(m, base);
+  const color = meta.actual ? "#166534" : "#92400e";
+  const bg = meta.actual ? "#dcfce7" : "#fef3c7";
+  const date = meta.calculatedAt ? new Date(meta.calculatedAt).toLocaleString("ru") : "—";
+  return '<div role="status" style="border:1px solid '+color+';background:'+bg+';color:'+color+';padding:12px 16px;border-radius:8px;margin-bottom:12px"><strong>' +
+    (meta.actual ? "✓ " : "⚠ ") + esc(meta.status) + '</strong> · Версия данных № ' + base +
+    '<br>Последний расчёт: ' + esc(date) + ' · ID: ' + esc(meta.calculationId || "—") +
+    (meta.actual ? '<br>Показатели и выгрузка относятся к этому снимку.' :
+      '<br>Покрытие отражает текущие данные, но автоматическое распределение смен не подтверждено для этой версии. Нажмите «Рассчитать» и «Применить».') +
+    '</div>';
+}
 function exportDialog() {
   const opts = [["daily","Покрытие по датам (CSV)"],
     ...(m.mode === "day" ? [] : [["interval","Покрытие по интервалам (CSV)"]]),
     ["shifts","График сотрудников (CSV)"],["json","Полный экспорт (JSON)"]];
   modal("Экспорт данных",
-    fields(select("Формат", "format", opts, "daily") +
+    calculationBanner() + fields(select("Формат", "format", opts, "daily") +
       select("Отдел", "dept", [["","Все отделы"], ...teamsOpt()], dept) +
       field("С даты", "from", m.days[0], "date", "required") +
       field("По дату", "to", m.days.at(-1), "date", "required")) +
@@ -841,7 +853,7 @@ function exportDialog() {
       if (f.format === "json") download();
       else {
         check(f.from <= f.to, "Проверьте диапазон дат");
-        const rows = exportRows(m, f.format, f);
+        const rows = withCalculationMeta(exportRows(m, f.format, f), calculationMeta(m, base));
         const url = URL.createObjectURL(new Blob([csv(rows)], {type:"text/csv;charset=utf-8"}));
         const a = document.createElement("a");
         a.href = url;
@@ -883,6 +895,7 @@ function download() {
         JSON.stringify(
           {
             version: base,
+            calculation: calculationMeta(m, base),
             mode: m.mode,
             aht: m.aht,
             util: m.util,
@@ -1038,9 +1051,7 @@ function render() {
     btn("Опубликовать", () => go(7)) +
     "</div>";
   sec.innerHTML =
-    (m.dirty && page < 2
-      ? '<div class="note">Покрытие обновлено. Чтобы заново распределить смены после правок, нажмите «Рассчитать».</div>'
-      : "") +
+    calculationBanner() +
     [
       schedule,
       overview,

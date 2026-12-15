@@ -47,3 +47,15 @@ export function exportRows(m, format, { from, to, dept = "" } = {}) {
   }
   return rows;
 }
+
+export function calculationMeta(m, version) {
+  const calculation = m.calculation ?? null;
+  const status = !calculation ? "Расчёт не выполнен" : m.dirty ? "Требуется пересчёт" : "Актуальный расчёт";
+  return { version, snapshotId: m.snapshotId ?? null, snapshotAt: m.snapshotAt ?? null,
+    calculationId: calculation?.id ?? null, calculatedAt: calculation?.at ?? null,
+    status, actual: !!calculation && !m.dirty };
+}
+export function withCalculationMeta(rows, meta) {
+  return rows.map((row,i) => [...row,...(i ? [meta.version,meta.snapshotId,meta.snapshotAt,meta.calculationId,meta.calculatedAt,meta.status] :
+    ["Версия данных","ID снимка данных","Дата снимка (UTC)","ID последнего расчёта","Дата последнего расчёта (UTC)","Статус расчёта"])]);
+}
