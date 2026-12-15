@@ -572,7 +572,7 @@ const server = createServer(async (req, res) => {
     } else
       check(
         req.method === "GET" &&
-          ["/me", "/mine", "/panel", "/state"].includes(path),
+          ["/me", "/mine", "/panel", "/state", "/version"].includes(path),
         "Недопустимый запрос",
       );
     const result = run(req, res, path, body, url);

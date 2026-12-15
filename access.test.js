@@ -69,6 +69,11 @@ test("Сеансы, роли, публикация, доступ по пригл
     403,
   );
   const { m, id } = await manager("state");
+  // D12: проверяем HTTP-маршрут, а не только внутренний обработчик.
+  assert.deepEqual(await manager("version"), {id, snapshotId: m.snapshotId ?? null});
+  const rootState = await root("state");
+  assert.deepEqual(await root("version"), {id: rootState.id, snapshotId: rootState.m.snapshotId ?? null});
+  await guest("version", null, 401);
   m.people[0].name = "Рабочая запись";
   await manager("save", { base: id, m, title: "График", auto: true });
   const users = (await manager("panel")).users;
@@ -80,7 +85,7 @@ test("Сеансы, роли, публикация, доступ по пригл
   const account = { phone: "79990000003", password, code };
   await staff("activate", account);
   assert.equal(await login(staff, account.phone), "staff");
-  for (const path of ["state", "panel", "state?id=1"])
+  for (const path of ["state", "panel", "state?id=1", "version"])
     await staff(path, null, 403);
   for (const path of ["save", "publish", "account", "review", "parse"])
     await staff(path, {}, 403);
@@ -112,12 +117,15 @@ test("Сеансы, роли, публикация, доступ по пригл
   assert.notEqual((await guest("state")).m.people[0].name, m.people[0].name);
   await guest("parse", {}, 400); // Invalid Excel reaches parser, not access denial.
   const demoState = await guest("state");
+  assert.deepEqual(await guest("version"), {id: demoState.id, snapshotId: demoState.m.snapshotId ?? null});
   demoState.m.people[0].name = "Только демо";
   await guest("save", { base: demoState.id, m: demoState.m, title: "Импорт Excel", auto: false });
   assert.equal((await guest("state")).m.people[0].name, "Только демо");
   assert.equal((await manager("state")).m.people[0].name, "Рабочая запись");
   await manager("demo-reset", { base: 3 }, 403);
   const currentDemo = await guest("state");
+  assert.deepEqual(await guest("version"), {id: currentDemo.id, snapshotId: currentDemo.m.snapshotId ?? null});
+  assert.notEqual(currentDemo.id, demoState.id);
   await guest("demo-reset", { base: currentDemo.id });
   const restored = await guest("state");
   assert.equal(restored.m.people[0].name, demo().people[0].name);
