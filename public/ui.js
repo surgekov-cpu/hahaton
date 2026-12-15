@@ -835,10 +835,11 @@ function config() {
   );
 }
 async function checkFreshness() {
-  const fresh = await api("/state");
+  const fresh = await api("/version");
   latestSeen = fresh.id;
-  freshnessUnknown = false;
-  return fresh.id === base && fresh.m.snapshotId === m.snapshotId;
+  freshnessUnknown = fresh.id === base && (fresh.snapshotId ?? null) !== (m.snapshotId ?? null);
+  updateCalculationBanners();
+  return fresh.id === base && (fresh.snapshotId ?? null) === (m.snapshotId ?? null);
 }
 async function ensureCurrent() {
   if (!(await checkFreshness())) {
@@ -846,6 +847,11 @@ async function ensureCurrent() {
     throw Error("Доступна новая версия данных. Закройте окно и обновите страницу перед расчётом, публикацией или экспортом.");
   }
 }
+function updateCalculationBanners() {
+  if (!m || me?.user?.role === "staff") return;
+  for (const el of document.querySelectorAll("[data-calculation-status]")) el.outerHTML = calculationBanner();
+}
+dlg.addEventListener("close", updateCalculationBanners);
 function calculationBanner() {
   const meta = calculationMeta(m, base, latestSeen, freshnessUnknown);
   const goals = goalSummary(m);
@@ -853,11 +859,11 @@ function calculationBanner() {
   const bg = meta.actual ? "#dcfce7" : "#fef3c7";
   const date = meta.calculatedAt ? new Date(meta.calculatedAt).toLocaleString("ru") : "—";
   const updated = meta.snapshotAt ? new Date(meta.snapshotAt).toLocaleString("ru") : "—";
-  return '<div role="status" style="border:1px solid '+color+';background:'+bg+';color:'+color+';padding:12px 16px;border-radius:8px;margin-bottom:12px"><strong>' +
+  return '<div data-calculation-status role="status" style="border:1px solid '+color+';background:'+bg+';color:'+color+';padding:12px 16px;border-radius:8px;margin-bottom:12px"><strong>' +
     (meta.actual ? "✓ " : "⚠ ") + esc(meta.status) + '</strong> · Версия данных № ' + base +
     '<br>Целей задано: ' + goals.known + ' из ' + goals.total + (latestSeen !== base ? ' · Последняя версия № ' + latestSeen : '') +
     '<br>Последнее изменение данных: ' + esc(updated) + '<br>Последний расчёт: ' + esc(date) + ' · ID: ' + esc(meta.calculationId || "—") +
-    (meta.actual ? '<br>Показатели и выгрузка относятся к этому снимку.' :
+    (meta.actual ? '<br>Показатели и выгрузка относятся к этому снимку.' : latestSeen !== base || freshnessUnknown ? '<br>Обновите страницу для получения актуальных данных.' : !goals.known ? '<br>Нет заданной потребности. Заполните раздел «Потребность». Выгрузка носит справочный характер.' :
       '<br>Покрытие отражает текущие данные, но автоматическое распределение смен не подтверждено для этой версии. Нажмите «Рассчитать» и «Применить».') +
     '</div>';
 }
@@ -1745,14 +1751,12 @@ async function recheck() {
     if (me.user.role !== "staff" && m) {
       const old = latestSeen, unknown = freshnessUnknown;
       await checkFreshness();
-      if (old !== latestSeen || unknown) {
-        if (!dlg.open) render();
-        else toast("Проверьте актуальность версии перед применением.");
-      }
+      if ((old !== latestSeen || unknown) && dlg.open)
+        toast("Проверьте актуальность версии перед применением.");
     }
   } catch {
     freshnessUnknown = true;
-    if (m && !dlg.open && me.user.role !== "staff") render();
+    updateCalculationBanners();
   }
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) recheck(); });

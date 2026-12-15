@@ -269,7 +269,7 @@ export function plan(m) {
                 sum[z.a - 16] -
                 (z.l ? sum[z.r - 16] - sum[z.l - 16] : 0);
             const value = gain - penalty - z.cost;
-            if (value > score) {
+            if (value > score || (value === score && best && (item.x.until - item.x.from < best.item.x.until - best.item.x.from || (item.x.until - item.x.from === best.item.x.until - best.item.x.from && item.p.id < best.item.p.id)))) {
               best = { item, z, g };
               score = value;
             }

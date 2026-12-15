@@ -283,7 +283,7 @@ function run(req, res, path, b, url) {
     }
     if (!u || req.headers["x-context"] !== session.context)
       throw Object.assign(Error("Войдите снова"), { status: 401 });
-    if (!session.remember) session.expiry = now + 1800000;
+    if (!session.remember && path !== "/version") session.expiry = now + 1800000;
     if (path === "/logout") {
       sessions.delete(digest(sid));
       res.setHeader(
@@ -314,6 +314,7 @@ function run(req, res, path, b, url) {
       }
       deny();
     }
+    if (path === "/version") return { id: latest(), snapshotId: m.snapshotId ?? null };
     const admin = u.role === "root";
     if (path === "/demo-reset") {
       if (!isDemo || u.role !== "manager") deny();

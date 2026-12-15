@@ -49,3 +49,13 @@ test("Export identifies the same snapshot and distinguishes stale calculations",
   assert.notEqual(stale.snapshotId,fresh.snapshotId);
   assert.deepEqual(withCalculationMeta([["Дата"],["2026-12-15"]],stale)[1].slice(1),[3,"snapshot-2",null,"calc-1","2026-12-15T00:00:00Z","Требуется пересчёт"]);
 });
+
+test("D10: сохранённый расчёт без целей не считается актуальным",()=>{
+ const m=demo(); m.mode="calls"; m.calls={}; m.calculation={id:"legacy",at:"2026-12-15T00:00:00Z"}; m.dirty=false;
+ assert.equal(calculationMeta(m,3).actual,false);
+ assert.match(calculationMeta(m,3).status,/непригоден/);
+ assert.equal(withCalculationMeta([["Дата"],["2026-12-15"]],calculationMeta(m,3))[1].at(-1),calculationMeta(m,3).status);
+ m.calls[key(m.days[0],m.people[0].dept)]=Array(12).fill(0);
+ assert.equal(calculationMeta(m,3).actual,true);
+ assert.equal(calculationMeta(m,3,5).actual,false);
+});

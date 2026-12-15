@@ -1,4 +1,4 @@
-import { coverage, depts, key, hours, time, statuses, check } from "./model.js";
+import { coverage, depts, key, hours, time, statuses, check, goalSummary } from "./model.js";
 const modes = { day: "Потребность на день", flat: "Постоянная по интервалам", calls: "Прогноз звонков" };
 function cell(v) {
   if (v == null) return "";
@@ -51,10 +51,11 @@ export function exportRows(m, format, { from, to, dept = "" } = {}) {
 export function calculationMeta(m, version, latestVersion = version, unknown = false) {
   const calculation = m.calculation ?? null;
   const stale = unknown || latestVersion !== version;
-  const status = stale ? (unknown ? "Актуальность не подтверждена" : "Устаревшая версия данных") : !calculation ? "Расчёт не выполнен" : m.dirty ? "Требуется пересчёт" : "Актуальный расчёт";
+  const invalid = !!calculation && goalSummary(m).known === 0;
+  const status = stale ? (unknown ? "Актуальность не подтверждена" : "Устаревшая версия данных") : invalid ? "Расчёт непригоден: нет заданной потребности" : !calculation ? "Расчёт не выполнен" : m.dirty ? "Требуется пересчёт" : "Актуальный расчёт";
   return { version, snapshotId: m.snapshotId ?? null, snapshotAt: m.snapshotAt ?? null,
     calculationId: calculation?.id ?? null, calculatedAt: calculation?.at ?? null,
-    status, actual: !!calculation && !m.dirty && !stale };
+    status, actual: !!calculation && !m.dirty && !stale && !invalid };
 }
 export function withCalculationMeta(rows, meta) {
   return rows.map((row,i) => [...row,...(i ? [meta.version,meta.snapshotId,meta.snapshotAt,meta.calculationId,meta.calculatedAt,meta.status] :

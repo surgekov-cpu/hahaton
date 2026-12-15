@@ -103,9 +103,11 @@ jobs:
           set -euo pipefail
           (cd distribution && zip -q -r ../WFM-portable-win-x64.zip .)
           tag="build-${GITHUB_RUN_NUMBER}"
+          awk '/^## / {n++; if(n==2) exit; next} n==1 {print}' distribution/CHANGELOG.md > notes.md
+          printf "\\nWindows x64. Распакуйте ZIP и запустите start.cmd; остановка — stop.cmd. Автоматические тесты пройдены.\\nКоммит: %s\\n" "$GITHUB_SHA" >> notes.md
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" WFM-portable-win-x64.zip --clobber
-            gh release edit "$tag" --latest
+            gh release edit "$tag" --notes-file notes.md --latest
           else
-            gh release create "$tag" WFM-portable-win-x64.zip --target "$GITHUB_SHA" --title "Смена — сборка ${GITHUB_RUN_NUMBER}" --notes "Windows x64. Распакуйте ZIP и запустите start.cmd; для остановки используйте stop.cmd. Node.js и зависимости включены. Сборка прошла автоматические тесты." --latest
+            gh release create "$tag" WFM-portable-win-x64.zip --target "$GITHUB_SHA" --title "Смена — сборка ${GITHUB_RUN_NUMBER}" --notes-file notes.md --latest
           fi

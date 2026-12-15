@@ -117,3 +117,17 @@ test("Red Team D02: отдел только с прогнозом сохраня
  plan(m);
  assert.equal(coverage(m,day,team).reduce((a,c)=>a+c.deficit,0)/2,12);
 });
+
+test("D11: узкое окно при равной оценке, оба порядка карточек",()=>{
+ for(const reverse of [false,true]){
+  const m=fixture();m.mode="calls";m.needs={};
+  m.people=[{...m.people[0],a:16,b:20},{...m.people[0],id:2,name:"Второй",a:16,b:20}];
+  if(reverse)m.people.reverse();
+  m.rows[k]={s:"free",from:16,until:22};
+  m.rows[key(day,2)]={s:"free",from:16,until:20};
+  m.calls[key(day,team)]=[17,17,...Array(10).fill(0)];
+  m.calls[key(day,"Б")]=[0,0,17,...Array(9).fill(0)];
+  plan(m);
+  assert.equal([team,"Б"].flatMap(t=>coverage(m,day,t)).reduce((a,c)=>a+c.deficit,0),0);
+ }
+});
