@@ -1,3 +1,4 @@
+import { csv, exportRows } from "./csv.js";
 import {
   slots,
   time,
@@ -826,6 +827,31 @@ function config() {
     '</div><div class="card pad"><h2>Правила планирования</h2><p>08:00–20:00 · шаг 30 минут · смена до 9 часов · до 40 рабочих часов с понедельника по воскресенье.</p><p>Перерыв до 4 часов работы не назначается. Для смен до 8 часов включительно — 30 минут, свыше 8 часов — 60 минут.</p><p>В режиме «Постоянная по интервалам» численность на день применяется к каждому получасу. Этот режим моделирует равномерную нагрузку.</p></div>'
   );
 }
+function exportDialog() {
+  const opts = [["daily","Покрытие по датам (CSV)"],
+    ...(m.mode === "day" ? [] : [["interval","Покрытие по интервалам (CSV)"]]),
+    ["shifts","График сотрудников (CSV)"],["json","Полный экспорт (JSON)"]];
+  modal("Экспорт данных",
+    fields(select("Формат", "format", opts, "daily") +
+      select("Отдел", "dept", [["","Все отделы"], ...teamsOpt()], dept) +
+      field("С даты", "from", m.days[0], "date", "required") +
+      field("По дату", "to", m.days.at(-1), "date", "required")) +
+    '<p>CSV учитывает выбранные даты и отдел. JSON включает все данные. В дневной модели интервальная выгрузка недоступна: выберите интервальную модель в настройках. В интервальной модели дневные итоги выражены в человеко-часах.</p>',
+    (f) => {
+      if (f.format === "json") download();
+      else {
+        check(f.from <= f.to, "Проверьте диапазон дат");
+        const rows = exportRows(m, f.format, f);
+        const url = URL.createObjectURL(new Blob([csv(rows)], {type:"text/csv;charset=utf-8"}));
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "smena-" + f.format + "-v" + base + "-" + f.from + "_" + f.to + ".csv";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+      }
+      dlg.close();
+    }, "Скачать");
+}
 function download() {
   const coverageRows = m.days.flatMap((date) =>
     depts(m).flatMap((t) => coverage(m, date, t)),
@@ -1007,7 +1033,7 @@ function render() {
     modes[m.mode] +
     '</p></div><div class="row">' +
     btn("Импорт", () => go(5)) +
-    btn("Экспорт JSON", download) +
+    btn("Экспорт", exportDialog) +
     btn("Рассчитать", planDialog, "primary") +
     btn("Опубликовать", () => go(7)) +
     "</div>";

@@ -100,6 +100,7 @@ const files = {
   "/": "index.html",
   "/ui.js": "ui.js",
   "/model.js": "model.js",
+  "/csv.js": "csv.js",
   "/style.css": "style.css",
 };
 // Только хеши ключей постоянных сеансов. Демо и обычные сеансы живут в памяти.
