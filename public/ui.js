@@ -887,7 +887,7 @@ async function importFile(file) {
     "Проверка импорта",
     `<p>${esc(file.name)} · ${n.days[0]} — ${n.days.at(-1)}</p><p>Сотрудников — ${n.people.length}, отделов — ${depts(n).length}, записей графика — ${Object.keys(n.rows).length}.</p>
  <div class="note">Без записи графика — ${n.days.length * n.people.length - Object.keys(n.rows).length}. Без дневной потребности — ${gaps}. Без ставки — ${n.people.filter((p) => p.rate == null).length}.</div>
- <p>Будет создана новая версия из файла. Ручные изменения останутся в предыдущей версии. Их можно восстановить через раздел «Данные».</p><label style="display:block"><input type="checkbox" name="auto" style="width:auto" checked> Создать неактивные аккаунты сотрудников</label>`,
+ <p>Будет создана новая версия из файла. Ручные изменения останутся в предыдущей версии. Их можно восстановить через раздел «Данные».</p>${me.demo ? "<p>Данные останутся только в демонстрационной базе до сброса или перезапуска.</p>" : '<label style="display:block"><input type="checkbox" name="auto" style="width:auto" checked> Создать неактивные аккаунты сотрудников</label>'}`,
     async (form) => {
       await save(n, "Импорт Excel", !!form.auto);
       dept = "";
@@ -900,7 +900,8 @@ async function importFile(file) {
 }
 function data() {
   return (
-    '<div class="card pad"><h2>Импорт Excel</h2><p>Листы «Сотрудники», «График смен», «Потребность». Дополнительно — «Прогноз». Данные сохраняются на этом компьютере.</p><input type="file" id="file" accept=".xlsx"></div>' +
+    '<div class="card pad"><h2>Импорт Excel</h2><p>Листы «Сотрудники», «График смен», «Потребность». Дополнительно — «Прогноз». ' + (me.demo ? "Данные сохраняются только в памяти демонстрационной базы до сброса или перезапуска." : "Данные сохраняются на этом компьютере.") + '</p><input type="file" id="file" accept=".xlsx"></div>' +
+    (me.demo ? card("Демонстрационные данные", '<div class="pad">' + btn("Сбросить демо", () => modal("Сброс демонстрационных данных", "<p>Импортированные данные, история, заявки и публикации демо будут удалены. Рабочая база не изменится.</p>", async () => { await load(await post("demo-reset", { base })); dept = ""; d = m.days[0]; from = d; to = m.days.at(-1); go(0); toast("Демо восстановлено"); }, "Сбросить")) + "</div>") : "") +
     card(
       "История изменений",
       table(
@@ -1005,7 +1006,7 @@ function render() {
     " · " +
     modes[m.mode] +
     '</p></div><div class="row">' +
-    (me.demo ? "" : btn("Импорт", () => go(5))) +
+    btn("Импорт", () => go(5)) +
     btn("Экспорт JSON", download) +
     btn("Рассчитать", planDialog, "primary") +
     btn("Опубликовать", () => go(7)) +
@@ -1055,7 +1056,6 @@ function render() {
     };
     input.oncompositionend = applyQuery;
   }
-  if (me.demo && $("#file")) $("#file").closest(".card").remove();
   if ($("#file"))
     $("#file").onchange = (e) => importFile(e.target.files[0]).catch(fail);
   if ($("#from"))
