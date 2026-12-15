@@ -1,0 +1,82 @@
+name: Portable Windows build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          architecture: x64
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - name: Assemble offline distribution
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path $env:RUNNER_TEMP 'WFM-portable'
+          New-Item -ItemType Directory -Path $stage -Force | Out-Null
+          $archive = Join-Path $env:RUNNER_TEMP 'source.zip'
+          git archive --format=zip -o $archive HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
+          Expand-Archive $archive $stage
+          Remove-Item (Join-Path $stage '.github') -Recurse -Force -ErrorAction SilentlyContinue
+          foreach ($dir in @('data','runtime','dist','node_modules')) {
+            $target = Join-Path $stage $dir
+            if (Test-Path $target) { Remove-Item $target -Recurse -Force }
+          }
+          Copy-Item node_modules (Join-Path $stage 'node_modules') -Recurse
+          $runtime = New-Item -ItemType Directory -Path (Join-Path $stage 'runtime')
+          $node = (Get-Command node.exe).Source
+          Copy-Item $node (Join-Path $runtime.FullName 'node.exe')
+          $license = Join-Path (Split-Path $node) 'LICENSE'
+          if (!(Test-Path $license)) { throw 'Node license not found' }
+          Copy-Item $license (Join-Path $runtime.FullName 'LICENSE')
+          @'
+          @echo off
+          setlocal
+          cd /d "%~dp0"
+          set "NODE_TLS_REJECT_UNAUTHORIZED="
+          if not exist "runtime\node.exe" (echo Missing runtime. Extract the complete ZIP. & pause & exit /b 1)
+          if not exist "node_modules\read-excel-file" (echo Missing dependencies. Extract the complete ZIP. & pause & exit /b 1)
+          if not defined PORT set "PORT=3000"
+          echo Open http://127.0.0.1:%PORT% in your browser
+          "runtime\node.exe" server.js
+          pause
+          '@ | Set-Content (Join-Path $stage 'start.cmd') -Encoding ascii
+          "STAGE=$stage" >> $env:GITHUB_ENV
+      - name: Smoke test packaged server
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PORT = '31987'
+          $env:WFM_DATA = Join-Path $env:RUNNER_TEMP 'wfm-smoke-data'
+          $p = Start-Process -FilePath (Join-Path $env:STAGE 'runtime/node.exe') -ArgumentList 'server.js' -WorkingDirectory $env:STAGE -PassThru
+          try {
+            $ready = $false
+            for ($i=0; $i -lt 30; $i++) {
+              if ($p.HasExited) { throw 'Server exited early' }
+              try {
+                $r = Invoke-WebRequest 'http://127.0.0.1:31987/' -TimeoutSec 2
+                if ($r.StatusCode -eq 200) { $ready = $true; break }
+              } catch {}
+              Start-Sleep -Seconds 1
+            }
+            if (!$ready) { throw 'Packaged server did not respond' }
+          } finally {
+            if (!$p.HasExited) { Stop-Process -Id $p.Id -Force }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WFM-portable-win-x64
+          path: ${{ env.STAGE }}/
+          if-no-files-found: error
+          retention-days: 30
