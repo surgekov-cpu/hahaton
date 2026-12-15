@@ -36,6 +36,12 @@ export function validate(m) {
     m.aht > 0 && Number.isFinite(m.aht) && m.util > 0 && m.util <= 100,
     "Проверьте AHT и занятость",
   );
+  check(
+    m.days.every((v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && add(v, 0) === v) &&
+      new Set(m.days).size === m.days.length,
+    "Проверьте даты",
+  );
+  check(["day", "flat", "calls"].includes(m.mode), "Проверьте режим");
   const ids = new Set(),
     names = new Set(),
     week = {},
@@ -49,6 +55,7 @@ export function validate(m) {
         !ids.has(p.id),
       "Повтор или пустое ФИО / отдел",
     );
+    check(Number.isSafeInteger(p.id) && p.id > 0, "Некорректный ID");
     ids.add(p.id);
     names.add(key(p.name, p.dept));
     check(
@@ -218,7 +225,12 @@ export function plan(m) {
           p,
           w,
           x,
-          options: candidates(x, p, 80 - (weeks[w] || 0), daily),
+          options: candidates(x, p, 80 - (weeks[w] || 0), daily).map((z) => {
+            const pref = m.prefs?.[key(d, p.id)];
+            if (pref)
+              z.cost += 2 * (Math.abs(z.a - pref.a) + Math.abs(z.b - pref.b));
+            return z;
+          }),
         };
       });
     for (;;) {

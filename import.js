@@ -30,6 +30,10 @@ export async function parse(file) {
   function each(sheet, headers, fn) {
     const rows = sheets.find((s) => s.sheet === sheet)?.data;
     check(rows?.length, "Нет листа " + sheet);
+    const optional =
+      sheet === "Сотрудники"
+        ? ["Табельный номер", "Номер телефона"].map((h) => rows[0].indexOf(h))
+        : [];
     const indices = headers.split("|").map((h) => {
       const i = rows[0].indexOf(h);
       check(i >= 0, sheet + " — отсутствует столбец «" + h + "»");
@@ -39,7 +43,7 @@ export async function parse(file) {
       if (row.every((v) => v == null)) return;
       try {
         fn(
-          ...indices.map((j) =>
+          ...[...indices, ...optional].map((j) =>
             typeof row[j] === "string" ? row[j].trim() : (row[j] ?? null),
           ),
         );
@@ -51,7 +55,7 @@ export async function parse(file) {
   each(
     "Сотрудники",
     "ФИО|Отдел|Ставка, ₽/ч|Начало смены по умолчанию|Окончание смены по умолчанию|Начало перерыва по умолчанию|Окончание перерыва по умолчанию|Статус",
-    (name, dept, rate, start, end, br, back, status) => {
+    (name, dept, rate, start, end, br, back, status, staffNo, phone) => {
       const id = m.people.length + 1,
         k = key(name, dept);
       check(
@@ -72,7 +76,27 @@ export async function parse(file) {
           : l == null && r == null,
         "Проверьте перерыв по умолчанию",
       );
+      const tel =
+        phone == null
+          ? null
+          : String(phone)
+              .replace(/[ ()+\-]/g, "")
+              .replace(/^8/, "7");
+      check(
+        tel == null || /^7\d{10}$/.test(tel),
+        "Некорректный номер телефона",
+      );
+      check(
+        tel == null || !m.people.some((p) => p.phone === "+" + tel),
+        "Повтор номера телефона",
+      );
+      check(
+        staffNo == null || !m.people.some((p) => p.staffNo === String(staffNo)),
+        "Повтор табельного номера",
+      );
       m.people.push({
+        staffNo: staffNo == null ? null : String(staffNo),
+        phone: tel ? "+" + tel : null,
         id,
         name,
         dept,

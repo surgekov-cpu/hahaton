@@ -40,6 +40,10 @@ const pages = [
   "План-факт",
   "Данные",
   "Настройки",
+  "Публикации",
+  "Заявки",
+  "Доступ",
+  "Журнал",
 ];
 const modes = {
   day: "Потребность на день",
@@ -134,16 +138,19 @@ function modal(title, body, action, label = "Сохранить") {
   if (!dlg.open) dlg.showModal();
 }
 async function api(url, body) {
-  const res = await fetch(
-      url,
-      body ? { method: "POST", headers: { "X-WFM": "1" }, body } : {},
-    ),
+  const res = await fetch(url, {
+      method: body ? "POST" : "GET",
+      headers: { "X-WFM": "1", "X-Context": me?.context || "" },
+      body,
+    }),
     r = await res.json();
+  if (res.status === 401) location.reload();
   if (!res.ok) throw Error(r.error);
   return r;
 }
 async function load(r) {
   ({ m, id: base, history } = r);
+  panel = await api("/panel");
   if (!m.days.includes(d)) d = m.days[0];
   if (!depts(m).includes(dept)) dept = "";
   if (
@@ -159,9 +166,9 @@ async function load(r) {
   dlg.close();
   render();
 }
-async function save(n, title) {
+async function save(n, title, auto = false) {
   await load(
-    await api("/save", JSON.stringify({ m: validate(n), title, base })),
+    await api("/save", JSON.stringify({ m: validate(n), title, base, auto })),
   );
   toast("Сохранена версия № " + base);
 }
@@ -507,7 +514,23 @@ function person(p) {
       "</datalist><p>Смена отдела не меняет уже назначенные смены. Новому сотруднику укажите дни доступности в расписании.</p>",
     (f) =>
       edit("Справочник сотрудников", (n) => {
+        if (
+          p &&
+          !p.staffNo &&
+          (p.name !== f.name.trim() || p.dept !== f.dept.trim()) &&
+          panel.users.some((u) => u.person === JSON.stringify([p.name, p.dept]))
+        ) {
+          check(
+            !panel.users.some(
+              (u) =>
+                u.person === JSON.stringify([f.name.trim(), f.dept.trim()]),
+            ),
+            "Карточка уже привязана",
+          );
+        }
         const y = {
+          staffNo: p?.staffNo,
+          phone: p?.phone,
           id: p?.id ?? Math.max(...n.people.map((q) => q.id)) + 1,
           name: f.name.trim(),
           dept: f.dept.trim(),
@@ -865,9 +888,9 @@ async function importFile(file) {
     "Проверка импорта",
     `<p>${esc(file.name)} · ${n.days[0]} — ${n.days.at(-1)}</p><p>Сотрудников — ${n.people.length}, отделов — ${depts(n).length}, записей графика — ${Object.keys(n.rows).length}.</p>
  <div class="note">Без записи графика — ${n.days.length * n.people.length - Object.keys(n.rows).length}. Без дневной потребности — ${gaps}. Без ставки — ${n.people.filter((p) => p.rate == null).length}.</div>
- <p>Будет создана новая версия из файла. Ручные изменения останутся в предыдущей версии. Их можно восстановить через раздел «Данные».</p>`,
-    async () => {
-      await save(n, "Импорт Excel");
+ <p>Будет создана новая версия из файла. Ручные изменения останутся в предыдущей версии. Их можно восстановить через раздел «Данные».</p><label style="display:block"><input type="checkbox" name="auto" style="width:auto" checked> Создать неактивные аккаунты сотрудников</label>`,
+    async (form) => {
+      await save(n, "Импорт Excel", !!form.auto);
       dept = "";
       d = m.days[0];
       query = "";
@@ -952,7 +975,15 @@ function render() {
   $("nav").innerHTML = pages
     .map((p, i) =>
       btn(
-        '<svg viewBox="0 0 24 24"><path d="' + paths[i] + '"/></svg>' + p,
+        '<svg viewBox="0 0 24 24"><path d="' +
+          (paths[i] || paths[5]) +
+          '"/></svg>' +
+          p +
+          (i === 8
+            ? badge(panel.requests.filter((x) => x.status === "Ожидает").length)
+            : i === 9
+              ? badge(panel.users.filter((u) => u.reset).length)
+              : ""),
         () => go(i),
         i === page ? "active" : "",
       ),
@@ -964,6 +995,7 @@ function render() {
     " · " +
     m.people.length +
     " сотр.";
+  $("footer").innerHTML = profile();
   $("header").innerHTML =
     "<div><h1>" +
     pages[page] +
@@ -974,14 +1006,28 @@ function render() {
     " · " +
     modes[m.mode] +
     '</p></div><div class="row">' +
-    btn("Импорт", () => go(5)) +
+    (me.demo ? "" : btn("Импорт", () => go(5))) +
     btn("Экспорт JSON", download) +
     btn("Рассчитать", planDialog, "primary") +
+    btn("Опубликовать", () => go(7)) +
     "</div>";
   sec.innerHTML =
     (m.dirty && page < 2
       ? '<div class="note">Покрытие обновлено. Чтобы заново распределить смены после правок, нажмите «Рассчитать».</div>'
-      : "") + [schedule, overview, staff, needs, facts, data, config][page]();
+      : "") +
+    [
+      schedule,
+      overview,
+      staff,
+      needs,
+      facts,
+      data,
+      config,
+      publication,
+      inbox,
+      accounts,
+      logs,
+    ][page]();
   if ($("#dept"))
     $("#dept").onchange = (e) => {
       dept = e.target.value;
@@ -998,6 +1044,7 @@ function render() {
       render();
       $("#query").focus();
     };
+  if (me.demo && $("#file")) $("#file").closest(".card").remove();
   if ($("#file"))
     $("#file").onchange = (e) => importFile(e.target.files[0]).catch(fail);
   if ($("#from"))
@@ -1011,4 +1058,627 @@ function render() {
       render();
     };
 }
-api("/state").then(load).catch(fail);
+
+let me,
+  panel,
+  mine,
+  staffPage = 0;
+const roles = {
+  staff: "Сотрудник",
+  manager: "Руководитель",
+  root: "Суперпользователь",
+};
+const kinds = {
+  change: "Изменение смены",
+  swap: "Обмен сменами",
+  off: "Выходной",
+  vac: "Отпуск",
+  ill: "Больничный",
+  extra: "Дополнительная смена",
+  lunch: "Перенос обеда",
+  fact: "Исправление факта",
+  prefer: "Предпочтительное время",
+};
+const stamp = (v) => (v ? new Date(v).toLocaleString("ru") : "—");
+const badge = (n) => (n ? ' <b class="badge">' + n + "</b>" : "");
+const post = (path, b = {}) => api("/" + path, JSON.stringify(b));
+const profile = () =>
+  `<strong>${esc(me.user.name)}</strong><br>${roles[me.user.role]} · ${me.demo ? "Демо" : "Локально"}<br>${btn(
+    "Выйти",
+    async () => {
+      await post("logout");
+      location.reload();
+    },
+    "exit",
+  )}`;
+function auth(mode = "login") {
+  document.body.className = "auth";
+  handlers = [];
+  const titles = {
+    login: "Вход в систему",
+    setup: "Первый запуск",
+    activate: "Активация приглашения",
+    forgot: "Запрос восстановления",
+    recover: "Новый пароль",
+  };
+  const login = mode === "login",
+    setup = mode === "setup",
+    forgot = mode === "forgot";
+  const pass = field(
+    login ? "Пароль" : "Пароль · от 15 символов",
+    "password",
+    "",
+    "password",
+    'required maxlength="128" autocomplete="' +
+      (login ? "current-password" : "new-password") +
+      '"',
+  );
+  sec.innerHTML = `<div class="authcard"><div class="brand">Смена <small>WFM</small></div><h1>${titles[mode]}</h1>
+ <p>${setup ? "Создайте суперпользователя на этом компьютере. Сохраните резервный код после регистрации." : login ? "Планирование работы контакт-центра" : forgot ? "После проверки личности руководитель выдаст одноразовый код. Для суперпользователя используйте резервный код." : "Введите номер и код, полученный при оформлении доступа."}</p>
+ <form>${setup ? field("ФИО", "name", "", "text", "required") : ""}
+ ${field("Телефон", "phone", "", "tel", 'placeholder="+7 (___) ___-__-__" autocomplete="username" required')}
+ ${!login && !setup && !forgot ? field("Одноразовый код", "code", "", "text", 'required autocomplete="off"') : ""}
+ ${forgot ? "" : pass + (login ? "" : field("Повторите пароль", "repeat", "", "password", 'required autocomplete="new-password"'))}
+ ${
+   forgot
+     ? ""
+     : btn(
+         "Показать пароль",
+         () => {
+           const el = sec.querySelector("[name=password]");
+           el.type = el.type === "password" ? "text" : "password";
+         },
+         "plain",
+       )
+ }
+ ${login ? '<label class="inline"><input name="remember" type="checkbox">Запомнить на 7 дней</label>' : ""}
+ <div class="error"></div><button type="submit" class="primary">${login ? "Войти" : setup ? "Создать суперпользователя" : forgot ? "Запросить код" : "Сохранить пароль"}</button></form>
+ <div class="row">${login ? btn("Регистрация по приглашению", () => auth("activate"), "plain") + btn("Забыли пароль?", () => auth("forgot"), "plain") : btn("Вернуться ко входу", () => auth("login"), "plain")}
+ ${me.setup && !setup ? btn("Первичная настройка", () => auth("setup"), "plain") : ""}
+ ${forgot ? btn("У меня есть код", () => auth("recover"), "plain") : ""}</div>
+ ${
+   login || setup
+     ? '<div class="demobox"><h3>Демонстрация</h3><p>Отдельный пример без доступа к рабочей базе</p>' +
+       ["manager", "staff"]
+         .map((role) =>
+           btn(roles[role], async () => {
+             await post("demo", { role });
+             location.reload();
+           }),
+         )
+         .join(" ") +
+       "</div>"
+     : ""
+ }</div>`;
+  sec.querySelector("form").onsubmit = async (e) => {
+    e.preventDefault();
+    const b = Object.fromEntries(new FormData(e.target)),
+      button = e.target.querySelector("button[type=submit]");
+    button.disabled = true;
+    try {
+      if (!login && !forgot)
+        check(b.password === b.repeat, "Пароли не совпадают");
+      const result = await post(mode, b);
+      if (login) return location.reload();
+      if (result.recovery) {
+        me.setup = false;
+        sec.innerHTML =
+          '<div class="authcard"><h2>Сохраните резервный код</h2><p>Для восстановления пароля суперпользователя. Повторно код не отображается.</p><code>' +
+          esc(result.recovery) +
+          "</code>" +
+          btn("Код сохранён · Войти", () => auth(), "primary") +
+          "</div>";
+      } else {
+        auth(forgot ? "recover" : "login");
+        toast(
+          forgot
+            ? "Если номер зарегистрирован, запрос передан ответственному."
+            : "Теперь можно войти",
+        );
+      }
+    } catch (err) {
+      sec.querySelector(".error").textContent = err.message;
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
+function publication() {
+  return (
+    bar(
+      "<p>Версия № " +
+        base +
+        " · Черновик. Публикация охватывает сотрудников выбранных основных отделов.</p>",
+      btn(
+        "Выбрать период",
+        () => {
+          modal(
+            "Опубликовать график",
+            fields(
+              field("С", "from", m.days[0], "date", "required") +
+                field("По", "to", m.days.at(-1), "date", "required"),
+            ) +
+              depts(m)
+                .map(
+                  (t, i) =>
+                    '<label class="inline"><input type="checkbox" name="t' +
+                    i +
+                    '" checked>' +
+                    esc(t) +
+                    "</label>",
+                )
+                .join("") +
+              "<p>Для изменённых дней потребуется новое подтверждение. Остальные дни сохранятся.</p>",
+            async (f) => {
+              const r = await post("publish", {
+                base,
+                from: f.from,
+                to: f.to,
+                teams: depts(m).filter((_, i) => f["t" + i]),
+              });
+              await refresh();
+              toast("Обновлено дней по сотрудникам — " + r.count);
+            },
+            "Опубликовать",
+          );
+        },
+        "primary",
+      ),
+    ) +
+    card(
+      "Ознакомление с графиком",
+      table(
+        [
+          "Сотрудник",
+          "Отдел",
+          "Версии",
+          "Подтверждено дней",
+          "Последнее подтверждение",
+        ],
+        panel.acks.map((a) =>
+          tr([
+            esc(a.name),
+            esc(a.dept),
+            a.versions.join(", ") || "—",
+            a.confirmed + " / " + a.count,
+            stamp(a.last),
+          ]),
+        ),
+      ),
+    )
+  );
+}
+async function account(data) {
+  const r = await post("account", data);
+  await refresh();
+  if (r.code)
+    modal(
+      "Одноразовый код",
+      "<p>Передайте код лично после проверки получателя. Для активации он действует 72 часа, для сброса пароля — 15 минут. Новый код отменяет предыдущий.</p><code>" +
+        esc(r.code) +
+        "</code>",
+    );
+}
+function accounts() {
+  if (me.demo)
+    return '<div class="card pad">Управление аккаунтами доступно только в рабочей базе.</div>';
+  const choices = m.people
+    .filter(
+      (p) =>
+        p.active &&
+        !panel.users.some(
+          (u) =>
+            u.person ===
+            (p.staffNo ? "id:" + p.staffNo : JSON.stringify([p.name, p.dept])),
+        ),
+    )
+    .map((p) => [p.id, p.name + " · " + p.dept]);
+  const create = (role) =>
+    modal(
+      "Приглашение · " + roles[role],
+      (role === "staff"
+        ? select("Сотрудник", "pid", choices)
+        : field("ФИО", "name", "", "text", "required")) +
+        field("Телефон для привязки (необязательно)", "phone", "", "tel"),
+      (f) => account({ ...f, pid: +f.pid, action: "create", role }),
+      "Создать приглашение",
+    );
+  return (
+    bar(
+      "<p>Аккаунты и пароли не меняются при восстановлении версий графика.</p>",
+      (choices.length
+        ? btn("+ Сотрудник", () => create("staff"), "primary")
+        : "") +
+        (me.user.role === "root"
+          ? btn("+ Руководитель", () => create("manager"))
+          : ""),
+    ) +
+    card(
+      "Доступ к системе",
+      table(
+        ["Имя", "Роль", "Телефон", "Статус", "Последний вход", "Действия"],
+        panel.users.map((u) => {
+          const op = (label, action) =>
+            btn(label, () =>
+              modal(
+                label,
+                "<p>" + esc(u.name) + " · " + roles[u.role] + "</p>",
+                () => account({ id: u.id, action }),
+                "Подтвердить",
+              ),
+            );
+          return tr([
+            esc(u.name),
+            roles[u.role],
+            esc(u.phone || "—"),
+            u.blocked
+              ? "Заблокирован"
+              : u.reset
+                ? "Запрошен сброс"
+                : u.invited
+                  ? "Код выдан"
+                  : u.active
+                    ? "Активен"
+                    : "Не активирован",
+            stamp(u.last),
+            u.role === "root"
+              ? "—"
+              : (u.blocked
+                  ? ""
+                  : op(u.active ? "Сброс пароля" : "Пригласить", "issue") +
+                    (u.invited ? op("Отозвать", "revoke") : "") +
+                    (u.active ? op("Завершить сеансы", "sessions") : "")) +
+                op(u.blocked ? "Разблокировать" : "Заблокировать", "block"),
+          ]);
+        }),
+      ),
+    )
+  );
+}
+function logs() {
+  return card(
+    "Последние 300 событий",
+    table(
+      ["Дата и время", "Пользователь", "Событие", "Версия"],
+      panel.audit.map((v) =>
+        tr([stamp(v.at), esc(v.actor), esc(v.event), v.version]),
+      ),
+    ),
+  );
+}
+function detail(r) {
+  return esc(
+    [
+      r.date,
+      r.end !== r.date ? "— " + r.end : "",
+      r.a ? time(r.a) + "–" + time(r.b) : "",
+      r.peer,
+      r.actual != null ? r.actual + " ч" : "",
+      r.comment,
+      r.reason,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  );
+}
+function inbox() {
+  return (
+    card(
+      "Заявки сотрудников",
+      table(
+        ["Получено", "Сотрудник", "Тип", "Параметры", "Статус", "Решение"],
+        panel.requests.map((r) => {
+          const review = async (action, reason) => {
+            await post("review", { id: r.id, base, action, reason });
+            await refresh();
+          };
+          return tr([
+            stamp(r.at),
+            esc(r.name),
+            kinds[r.kind],
+            detail(r),
+            r.status,
+            r.status !== "Ожидает"
+              ? "—"
+              : btn("Рассмотреть", async () => {
+                  const { impact } = await post("review", {
+                    action: "preview",
+                    id: r.id,
+                    base,
+                  });
+                  modal(
+                    kinds[r.kind] + " · " + r.name,
+                    "<p>" +
+                      detail(r) +
+                      "</p><h3>Влияние на покрытие</h3>" +
+                      (impact.length
+                        ? table(
+                            [
+                              "Дата",
+                              "Отдел",
+                              "Время",
+                              "Нужно",
+                              "Было",
+                              "Будет",
+                            ],
+                            impact.map((x) =>
+                              tr([
+                                esc(x.d),
+                                esc(x.t),
+                                x.start,
+                                num(x.need),
+                                x.was,
+                                x.now,
+                              ]),
+                            ),
+                          )
+                        : "<p>Численность не изменится.</p>") +
+                      "<p>Решение обновит черновик. Для изменения графика сотрудников опубликуйте его отдельно.</p>",
+                    () => review("approve"),
+                    "Согласовать",
+                  );
+                }) +
+                btn("Отклонить", () =>
+                  modal(
+                    "Отклонить заявку",
+                    field("Причина", "reason", "", "text", "required"),
+                    (f) => review("reject", f.reason),
+                    "Отклонить",
+                  ),
+                ),
+          ]);
+        }),
+      ),
+    ) +
+    card(
+      "Уведомления",
+      table(
+        ["Когда", "Событие"],
+        panel.notes.slice(0, 50).map((n) => tr([stamp(n.at), esc(n.text)])),
+      ),
+    )
+  );
+}
+function requestForm() {
+  const dates = mine.days.map((v) => [
+    v,
+    dt(v, { day: "numeric", month: "long", year: "numeric" }),
+  ]);
+  modal(
+    "Новая заявка",
+    select("Тип", "kind", Object.entries(kinds), "change") +
+      fields(
+        select("Дата", "date", dates, dates[0][0]) +
+          select("До включительно", "end", dates, dates[0][0]) +
+          clock("Начало", "a", 18) +
+          clock("Окончание", "b", 36) +
+          select(
+            "Коллега",
+            "peer",
+            mine.peers.map((p) => [p.name, p.name]),
+          ) +
+          field(
+            "Фактические часы",
+            "actual",
+            "",
+            "number",
+            'step="any" min="0" max="24"',
+          ),
+      ) +
+      field("Комментарий", "comment", "", "text", 'maxlength="500"') +
+      "<p>Заявка рассматривается руководителем. Предпочтение влияет только на следующий расчёт.</p>",
+    async (f) => {
+      await post("request", f);
+      staffPage = 2;
+      await refresh();
+    },
+    "Отправить",
+  );
+  const el = dlg.querySelector("form").elements;
+  el.kind.onchange = () => {
+    const v = el.kind.value;
+    for (const name of ["end", "a", "b", "peer", "actual"]) {
+      const visible =
+        name === "end"
+          ? v === "vac"
+          : name === "actual"
+            ? v === "fact"
+            : name === "peer"
+              ? v === "swap"
+              : ["prefer", "lunch", "change", "extra"].includes(v);
+      el[name].parentElement.hidden = !visible;
+      el[name].disabled = !visible;
+    }
+    el.a.value = v === "lunch" ? 26 : 18;
+    el.b.value = v === "lunch" ? 28 : 36;
+  };
+  el.kind.onchange();
+}
+function staffView() {
+  handlers = [];
+  dlg.close();
+  const labels = ["Мой график", "Мой отдел", "Мои заявки", "Уведомления"];
+  $("nav").innerHTML = labels
+    .map((v, i) =>
+      btn(
+        v,
+        () => {
+          staffPage = i;
+          staffView();
+        },
+        staffPage === i ? "active" : "",
+      ),
+    )
+    .join("");
+  $("footer").innerHTML = profile();
+  const entries = Object.entries(mine.book).sort(([a], [b]) =>
+    a.localeCompare(b),
+  );
+  const pending = [
+    ...new Set(entries.filter(([, v]) => !v.ack).map(([, v]) => v.version)),
+  ];
+  const fmt = (x) =>
+    !x
+      ? "—"
+      : x.s === "work"
+        ? time(x.a) + "–" + time(x.b)
+        : x.s === "absent"
+          ? "Отсутствует"
+          : statuses[x.s];
+  const rest = (x) => (x?.l ? time(x.l) + "–" + time(x.r) : "—");
+  const exportMine = () => {
+    const data = entries.map(([date, { row, version }]) => ({
+      date,
+      version,
+      shift: fmt(row),
+      dept: row.to,
+      break: rest(row),
+      planned: hours(row),
+      actual: row.f ?? null,
+    }));
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(
+      new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+    );
+    a.download = "my-schedule.json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  $("header").innerHTML =
+    "<div><h1>" +
+    labels[staffPage] +
+    "</h1><p>" +
+    esc(me.user.name) +
+    " · " +
+    esc(mine.dept) +
+    '</p></div><div class="row">' +
+    btn("Обновить", refresh) +
+    (entries.length ? btn("Мой JSON", exportMine) : "") +
+    btn("+ Заявка", requestForm, "primary") +
+    "</div>";
+  if (!staffPage) {
+    const done = entries.filter(([, v]) => v.row.f != null);
+    sec.innerHTML =
+      grid([
+        ["Опубликовано дней", entries.length],
+        ["План, ч", num(entries.reduce((a, [, v]) => a + hours(v.row), 0))],
+        [
+          "Факт, ч",
+          done.length ? num(done.reduce((a, [, v]) => a + v.row.f, 0)) : "—",
+        ],
+        ["К ознакомлению", pending.length, "версий"],
+      ]) +
+      pending
+        .map(
+          (version) =>
+            '<div class="note">' +
+            btn("Ознакомлен с графиком № " + version, async () => {
+              await post("ack", { version });
+              await refresh();
+            }) +
+            "</div>",
+        )
+        .join("") +
+      (entries.length
+        ? card(
+            "Опубликованные смены",
+            table(
+              [
+                "Дата",
+                "Смена",
+                "Отдел",
+                "Обед",
+                "План, ч",
+                "Факт, ч",
+                "Разница",
+                "Версия",
+              ],
+              entries.map(([date, { row: x, version, ack }]) =>
+                tr([
+                  esc(date),
+                  fmt(x),
+                  esc(x.to || "—"),
+                  rest(x),
+                  num(hours(x)),
+                  num(x.f),
+                  x.f == null ? "—" : num(x.f - hours(x)),
+                  "№ " + version + (ack ? " ✓" : ""),
+                ]),
+              ),
+            ),
+          )
+        : '<div class="card pad">График пока не опубликован.</div>');
+  } else if (staffPage === 1) {
+    const days = [
+      ...new Set(mine.peers.flatMap((p) => Object.keys(p.rows))),
+    ].sort();
+    sec.innerHTML = card(
+      "График коллег",
+      table(
+        ["Сотрудник", ...days.map(esc)],
+        mine.peers.map((p) =>
+          tr([
+            esc(p.name),
+            ...days.map(
+              (d) =>
+                fmt(p.rows[d]) +
+                (p.rows[d]?.l
+                  ? "<br><small>Обед " + rest(p.rows[d]) + "</small>"
+                  : ""),
+            ),
+          ]),
+        ),
+      ),
+    );
+  } else if (staffPage === 2)
+    sec.innerHTML = card(
+      "История заявок",
+      table(
+        ["Создана", "Тип", "Параметры", "Статус"],
+        mine.requests.map((r) =>
+          tr([stamp(r.at), kinds[r.kind], detail(r), r.status]),
+        ),
+      ),
+    );
+  else
+    sec.innerHTML = card(
+      "Последние события",
+      table(
+        ["Когда", "Событие"],
+        mine.notes.map((n) => tr([stamp(n.at), esc(n.text)])),
+      ),
+    );
+}
+async function refresh() {
+  if (me.user.role === "staff") {
+    mine = await api("/mine");
+    staffView();
+  } else await load(await api("/state"));
+}
+async function boot() {
+  me = await api("/me");
+  if (!me.user) return auth(me.setup ? "setup" : "login");
+  document.body.className = "signed";
+  await refresh();
+}
+boot().catch(fail);
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) location.reload();
+});
+document.addEventListener("visibilitychange", async () => {
+  if (!document.hidden && me?.user && (await api("/me")).context !== me.context)
+    location.reload();
+});
+if (location.protocol === "http:")
+  setInterval(async () => {
+    if (!me?.user) return;
+    try {
+      const fresh = await api("/me");
+      if (fresh.context !== me.context) {
+        location.reload();
+        return;
+      }
+    } catch {
+      location.reload();
+    }
+  }, 60000);
