@@ -110,7 +110,25 @@ test("Сеансы, роли, публикация, доступ по пригл
   await guest("demo", { role: "manager" });
   await guest("me");
   assert.notEqual((await guest("state")).m.people[0].name, m.people[0].name);
-  await guest("parse", {}, 403);
+  await guest("parse", {}, 400); // Invalid Excel reaches parser, not access denial.
+  const demoState = await guest("state");
+  demoState.m.people[0].name = "Только демо";
+  await guest("save", { base: demoState.id, m: demoState.m, title: "Импорт Excel", auto: false });
+  assert.equal((await guest("state")).m.people[0].name, "Только демо");
+  assert.equal((await manager("state")).m.people[0].name, "Рабочая запись");
+  await manager("demo-reset", { base: 3 }, 403);
+  const currentDemo = await guest("state");
+  await guest("demo-reset", { base: currentDemo.id });
+  const restored = await guest("state");
+  assert.equal(restored.m.people[0].name, demo().people[0].name);
+  assert.equal(restored.history.length, 1);
+  assert.ok(restored.id > currentDemo.id);
+  assert.equal((await manager("state")).m.people[0].name, "Рабочая запись");
+  const demoStaff = client();
+  await demoStaff("demo", { role: "staff" });
+  await demoStaff("me");
+  await demoStaff("parse", {}, 403);
+  await demoStaff("demo-reset", { base: restored.id }, 403);
   await guest("account", { action: "create" }, 403);
   await staff("forgot", { phone: account.phone });
   const reset = await manager("account", { action: "issue", id: users[0].id });
