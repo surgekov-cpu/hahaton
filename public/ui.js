@@ -564,6 +564,10 @@ function person(p) {
   );
 }
 function staff() {
+  const filtered = m.people.filter(
+    (p) => teams().includes(p.dept) &&
+      p.name.toLowerCase().includes(query.trim().toLowerCase()),
+  );
   return (
     bar(
       selector() +
@@ -573,15 +577,10 @@ function staff() {
       btn("+ Добавить", () => person(), "primary"),
     ) +
     card(
-      "Сотрудники · " + m.people.length,
-      table(
+      "Сотрудники · " + filtered.length + " из " + m.people.length,
+      !filtered.length ? '<p class="pad">Сотрудники не найдены. Измените условия поиска.</p>' : table(
         ["ФИО", "Отдел", "Смена", "Ставка, ₽/ч", "Статус", ""],
-        m.people
-          .filter(
-            (p) =>
-              teams().includes(p.dept) &&
-              p.name.toLowerCase().includes(query.toLowerCase()),
-          )
+        filtered
           .map((p) =>
             tr([
               esc(p.name),
@@ -732,7 +731,7 @@ function facts() {
       if (
         x?.s !== "work" ||
         !teams().includes(x.to) ||
-        !p.name.toLowerCase().includes(query.toLowerCase())
+        !p.name.toLowerCase().includes(query.trim().toLowerCase())
       )
         continue;
       const h = hours(x);
@@ -1038,12 +1037,24 @@ function render() {
       d = e.target.value;
       render();
     };
-  if ($("#query"))
-    $("#query").oninput = (e) => {
-      query = e.target.value;
+  if ($("#query")) {
+    const input = $("#query");
+    const applyQuery = () => {
+      if (query === input.value) return;
+      const start = input.selectionStart;
+      const end = input.selectionEnd;
+      const direction = input.selectionDirection;
+      query = input.value;
       render();
-      $("#query").focus();
+      const replacement = $("#query");
+      replacement.focus({ preventScroll: true });
+      replacement.setSelectionRange(start, end, direction);
     };
+    input.oninput = (e) => {
+      if (!e.isComposing) applyQuery();
+    };
+    input.oncompositionend = applyQuery;
+  }
   if (me.demo && $("#file")) $("#file").closest(".card").remove();
   if ($("#file"))
     $("#file").onchange = (e) => importFile(e.target.files[0]).catch(fail);
