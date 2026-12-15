@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: portable-windows-main
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: windows-latest
@@ -80,3 +83,29 @@ jobs:
           path: ${{ env.STAGE }}/
           if-no-files-found: error
           retention-days: 30
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: WFM-portable-win-x64
+          path: distribution
+      - name: Publish public release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd distribution && zip -q -r ../WFM-portable-win-x64.zip .)
+          tag="build-${GITHUB_RUN_NUMBER}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" WFM-portable-win-x64.zip --clobber
+            gh release edit "$tag" --latest
+          else
+            gh release create "$tag" WFM-portable-win-x64.zip --target "$GITHUB_SHA" --title "Смена — сборка ${GITHUB_RUN_NUMBER}" --notes "Windows x64. Распакуйте ZIP и запустите start.cmd; для остановки используйте stop.cmd. Node.js и зависимости включены. Сборка прошла автоматические тесты." --latest
+          fi
