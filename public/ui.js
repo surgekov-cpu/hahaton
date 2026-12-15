@@ -832,9 +832,10 @@ function calculationBanner() {
   const color = meta.actual ? "#166534" : "#92400e";
   const bg = meta.actual ? "#dcfce7" : "#fef3c7";
   const date = meta.calculatedAt ? new Date(meta.calculatedAt).toLocaleString("ru") : "—";
+  const updated = meta.snapshotAt ? new Date(meta.snapshotAt).toLocaleString("ru") : "—";
   return '<div role="status" style="border:1px solid '+color+';background:'+bg+';color:'+color+';padding:12px 16px;border-radius:8px;margin-bottom:12px"><strong>' +
     (meta.actual ? "✓ " : "⚠ ") + esc(meta.status) + '</strong> · Версия данных № ' + base +
-    '<br>Последний расчёт: ' + esc(date) + ' · ID: ' + esc(meta.calculationId || "—") +
+    '<br>Последнее изменение данных: ' + esc(updated) + '<br>Последний расчёт: ' + esc(date) + ' · ID: ' + esc(meta.calculationId || "—") +
     (meta.actual ? '<br>Показатели и выгрузка относятся к этому снимку.' :
       '<br>Покрытие отражает текущие данные, но автоматическое распределение смен не подтверждено для этой версии. Нажмите «Рассчитать» и «Применить».') +
     '</div>';
