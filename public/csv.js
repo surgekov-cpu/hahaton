@@ -48,12 +48,13 @@ export function exportRows(m, format, { from, to, dept = "" } = {}) {
   return rows;
 }
 
-export function calculationMeta(m, version) {
+export function calculationMeta(m, version, latestVersion = version, unknown = false) {
   const calculation = m.calculation ?? null;
-  const status = !calculation ? "Расчёт не выполнен" : m.dirty ? "Требуется пересчёт" : "Актуальный расчёт";
+  const stale = unknown || latestVersion !== version;
+  const status = stale ? (unknown ? "Актуальность не подтверждена" : "Устаревшая версия данных") : !calculation ? "Расчёт не выполнен" : m.dirty ? "Требуется пересчёт" : "Актуальный расчёт";
   return { version, snapshotId: m.snapshotId ?? null, snapshotAt: m.snapshotAt ?? null,
     calculationId: calculation?.id ?? null, calculatedAt: calculation?.at ?? null,
-    status, actual: !!calculation && !m.dirty };
+    status, actual: !!calculation && !m.dirty && !stale };
 }
 export function withCalculationMeta(rows, meta) {
   return rows.map((row,i) => [...row,...(i ? [meta.version,meta.snapshotId,meta.snapshotAt,meta.calculationId,meta.calculatedAt,meta.status] :

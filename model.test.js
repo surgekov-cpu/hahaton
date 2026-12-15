@@ -102,3 +102,18 @@ test("Неизвестный сотрудник, отрицательная це
   m.rows[key(day, 42)] = { s: "free" };
   assert.throws(() => validate(m), /Неизвестный/);
 });
+
+test("Red Team D01: отсутствие целей отклоняется, явный ноль разрешён",()=>{
+ const m=fixture(); m.mode="calls";
+ assert.throws(()=>plan(m),/Нет заданной потребности/);
+ m.calls[key(day,team)]=Array(12).fill(0);
+ assert.equal(coverage(plan(m),day,team)[0].need,0);
+ m.mode="day"; m.needs={};
+ assert.throws(()=>plan(m),/Нет заданной потребности/);
+});
+test("Red Team D02: отдел только с прогнозом сохраняется",()=>{
+ const m=fixture();m.mode="calls";m.needs={};m.calls[key(day,team)]=Array(12).fill(17);
+ m.people[0].dept="Б";m.rows[k]={s:"ill"};
+ plan(m);
+ assert.equal(coverage(m,day,team).reduce((a,c)=>a+c.deficit,0)/2,12);
+});

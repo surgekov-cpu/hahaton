@@ -12,6 +12,9 @@ import {
   validate,
   coverage,
   plan,
+  goalSummary,
+  requireGoals,
+  changedShifts,
   check,
   on,
   lunch,
@@ -32,7 +35,9 @@ let m,
   timer,
   prev,
   from,
-  to;
+  to,
+  latestSeen = null,
+  freshnessUnknown = false;
 const pages = [
   "Расписание",
   "Обзор",
@@ -151,6 +156,8 @@ async function api(url, body) {
 }
 async function load(r) {
   ({ m, id: base, history } = r);
+  latestSeen = base;
+  freshnessUnknown = false;
   panel = await api("/panel");
   if (!m.days.includes(d)) d = m.days[0];
   if (!depts(m).includes(dept)) dept = "";
@@ -242,7 +249,9 @@ function balance(v) {
     ? "—"
     : `<span class="chip ${v < 0 ? "negative" : v > 0 ? "extra" : "positive"}">${v > 0 ? "+" : ""}${v}</span>`;
 }
-function planDialog() {
+async function planDialog() {
+  await ensureCurrent();
+  requireGoals(m);
   const n = plan(structuredClone(m));
   n.dirty = false;
   const totals = (o) =>
@@ -251,9 +260,7 @@ function planDialog() {
     (a, date) => a + stats(m, date, depts(m)).missing,
     0,
   );
-  const changes = Object.entries(n.rows).filter(
-    ([k, x]) => JSON.stringify(m.rows[k]) !== JSON.stringify(x),
-  );
+  const changes = changedShifts(m,n);
   const moved = changes.filter(
     ([k, x]) =>
       x.s === "work" &&
@@ -290,7 +297,7 @@ function dayCell(p, date, slot) {
     content = slot === (work ? x.a : 16) && x.lock ? "◆" : "";
   } else if (view === 2) content = work ? hours(x) + " ч" : label.slice(0, 3);
   if (!slot && x.lock) content = "◆ " + content;
-  if (!slot && work && x.to !== p.dept) content += " ⇧";
+  if (work && x.to !== p.dept && (!slot || slot === x.a)) content += " ⇧";
   return btn(
     content,
     () => shift(p, date),
@@ -557,7 +564,7 @@ function person(p) {
             check(
               !Object.values(n.rows).some(
                 (x) => x.to === p.dept && x.s === "work",
-              ) || Object.keys(n.needs).some((k) => k.endsWith("|" + p.dept)),
+              ) || Object.keys(n.needs).concat(Object.keys(n.calls)).some((k) => k.endsWith("|" + p.dept)),
               "Сначала переназначьте смены прежнего отдела",
             );
         } else n.people.push(y);
@@ -827,20 +834,35 @@ function config() {
     '</div><div class="card pad"><h2>Правила планирования</h2><p>08:00–20:00 · шаг 30 минут · смена до 9 часов · до 40 рабочих часов с понедельника по воскресенье.</p><p>Перерыв до 4 часов работы не назначается. Для смен до 8 часов включительно — 30 минут, свыше 8 часов — 60 минут.</p><p>В режиме «Постоянная по интервалам» численность на день применяется к каждому получасу. Этот режим моделирует равномерную нагрузку.</p></div>'
   );
 }
+async function checkFreshness() {
+  const fresh = await api("/state");
+  latestSeen = fresh.id;
+  freshnessUnknown = false;
+  return fresh.id === base && fresh.m.snapshotId === m.snapshotId;
+}
+async function ensureCurrent() {
+  if (!(await checkFreshness())) {
+    if (!dlg.open) render();
+    throw Error("Доступна новая версия данных. Закройте окно и обновите страницу перед расчётом, публикацией или экспортом.");
+  }
+}
 function calculationBanner() {
-  const meta = calculationMeta(m, base);
+  const meta = calculationMeta(m, base, latestSeen, freshnessUnknown);
+  const goals = goalSummary(m);
   const color = meta.actual ? "#166534" : "#92400e";
   const bg = meta.actual ? "#dcfce7" : "#fef3c7";
   const date = meta.calculatedAt ? new Date(meta.calculatedAt).toLocaleString("ru") : "—";
   const updated = meta.snapshotAt ? new Date(meta.snapshotAt).toLocaleString("ru") : "—";
   return '<div role="status" style="border:1px solid '+color+';background:'+bg+';color:'+color+';padding:12px 16px;border-radius:8px;margin-bottom:12px"><strong>' +
     (meta.actual ? "✓ " : "⚠ ") + esc(meta.status) + '</strong> · Версия данных № ' + base +
+    '<br>Целей задано: ' + goals.known + ' из ' + goals.total + (latestSeen !== base ? ' · Последняя версия № ' + latestSeen : '') +
     '<br>Последнее изменение данных: ' + esc(updated) + '<br>Последний расчёт: ' + esc(date) + ' · ID: ' + esc(meta.calculationId || "—") +
     (meta.actual ? '<br>Показатели и выгрузка относятся к этому снимку.' :
       '<br>Покрытие отражает текущие данные, но автоматическое распределение смен не подтверждено для этой версии. Нажмите «Рассчитать» и «Применить».') +
     '</div>';
 }
-function exportDialog() {
+async function exportDialog() {
+  await ensureCurrent();
   const opts = [["daily","Покрытие по датам (CSV)"],
     ...(m.mode === "day" ? [] : [["interval","Покрытие по интервалам (CSV)"]]),
     ["shifts","График сотрудников (CSV)"],["json","Полный экспорт (JSON)"]];
@@ -850,7 +872,8 @@ function exportDialog() {
       field("С даты", "from", m.days[0], "date", "required") +
       field("По дату", "to", m.days.at(-1), "date", "required")) +
     '<p>CSV учитывает выбранные даты и отдел. JSON включает все данные. В дневной модели интервальная выгрузка недоступна: выберите интервальную модель в настройках. В интервальной модели дневные итоги выражены в человеко-часах.</p>',
-    (f) => {
+    async (f) => {
+      await ensureCurrent();
       if (f.format === "json") download();
       else {
         check(f.from <= f.to, "Проверьте диапазон дат");
@@ -1259,6 +1282,7 @@ function publication() {
                 .join("") +
               "<p>Для изменённых дней потребуется новое подтверждение. Остальные дни сохранятся.</p>",
             async (f) => {
+              await ensureCurrent();
               const r = await post("publish", {
                 base,
                 from: f.from,
@@ -1714,20 +1738,24 @@ boot().catch(fail);
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) location.reload();
 });
-document.addEventListener("visibilitychange", async () => {
-  if (!document.hidden && me?.user && (await api("/me")).context !== me.context)
-    location.reload();
-});
-if (location.protocol === "http:")
-  setInterval(async () => {
-    if (!me?.user) return;
-    try {
-      const fresh = await api("/me");
-      if (fresh.context !== me.context) {
-        location.reload();
-        return;
+async function recheck() {
+  if (!me?.user) return;
+  try {
+    if ((await api("/me")).context !== me.context) return location.reload();
+    if (me.user.role !== "staff" && m) {
+      const old = latestSeen, unknown = freshnessUnknown;
+      await checkFreshness();
+      if (old !== latestSeen || unknown) {
+        if (!dlg.open) render();
+        else toast("Проверьте актуальность версии перед применением.");
       }
-    } catch {
-      location.reload();
     }
-  }, 60000);
+  } catch {
+    freshnessUnknown = true;
+    if (m && !dlg.open && me.user.role !== "staff") render();
+  }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) recheck(); });
+window.addEventListener("focus", recheck);
+if (location.protocol === "http:")
+  setInterval(recheck, 10000);

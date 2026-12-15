@@ -12,7 +12,7 @@ export const depts = (m) =>
     ...new Set(
       m.people
         .map((p) => p.dept)
-        .concat(Object.keys(m.needs).map((k) => k.split("|")[1])),
+        .concat(Object.keys(m.needs).concat(Object.keys(m.calls)).map((k) => k.split("|")[1])),
     ),
   ].sort();
 export const hours = (x) =>
@@ -129,6 +129,23 @@ export function target(m, d, t) {
     f ? Math.ceil((f[i >> 1] * m.aht * 100) / (3600 * m.util)) : null,
   );
 }
+export function goalSummary(m) {
+  let known = 0, total = 0;
+  for (const d of m.days) for (const t of depts(m))
+    for (const n of target(m,d,t)) { total++; if (n != null) known++; }
+  return { known, total };
+}
+export function requireGoals(m) {
+  check(goalSummary(m).known > 0, "Нет заданной потребности для выбранной модели. Заполните раздел «Потребность» или измените модель в настройках.");
+}
+export function shiftSignature(x = {s:"none"}) {
+  return JSON.stringify([x.s, x.a??null,x.b??null,x.l??null,x.r??null,x.to??null,x.from??null,x.until??null,x.f??null,!!x.lock]);
+}
+export function changedShifts(a,b) {
+  return [...new Set([...Object.keys(a.rows),...Object.keys(b.rows)])]
+    .filter(k=>shiftSignature(a.rows[k])!==shiftSignature(b.rows[k]))
+    .map(k=>[k,b.rows[k]??{s:"none"}]);
+}
 export const on = (x, i) => i === 0 || (x.a <= i && i < x.b);
 export const lunch = (x, i) => i !== 0 && x.l <= i && i < x.r;
 export function coverage(m, d, t) {
@@ -192,6 +209,8 @@ function candidates(x, p, remaining, daily) {
 }
 export function plan(m) {
   validate(m);
+  requireGoals(m);
+  const original = structuredClone(m);
   const weeks = {},
     teams = depts(m),
     daily = m.mode === "day";
@@ -268,7 +287,18 @@ export function plan(m) {
       pool.splice(pool.indexOf(item), 1);
     }
   }
-  return validate(m);
+  validate(m);
+  const scorePlan = n => {
+    let shortage=0, excess=0;
+    for (const d of n.days) for (const t of depts(n))
+      for (const c of coverage(n,d,t)) { shortage+=c.deficit??0; excess+=c.extra??0; }
+    return [shortage,excess];
+  };
+  const [before, beforeExtra]=scorePlan(original), [after, afterExtra]=scorePlan(m);
+  if (after>before || (after===before && afterExtra>beforeExtra)) {
+    m.rows=original.rows;
+  }
+  return m;
 }
 export function empty() {
   return {

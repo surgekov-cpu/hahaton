@@ -8,7 +8,7 @@ import {
   timingSafeEqual,
   createHash,
 } from "node:crypto";
-import { check, demo, validate, depts } from "./public/model.js";
+import { check, demo, validate, depts, requireGoals } from "./public/model.js";
 import { parse } from "./import.js";
 import {
   identity,
@@ -62,6 +62,7 @@ function store(path) {
   const model = (id = latest()) =>
     JSON.parse(db.prepare("SELECT body FROM versions WHERE id=?").get(id).body);
   const save = (title, m) => {
+    if (title === "Автоматический расчёт") requireGoals(m);
     const stamp = new Date().toISOString();
     const previous = latest() ? model() : null;
     const calculation = title === "Автоматический расчёт"
@@ -187,14 +188,19 @@ function run(req, res, path, b, url) {
       };
     if (path === "/demo" && session?.dbx === work && session.expiry > now)
       deny();
-    if (path === "/demo")
-      return enter(
-        s.users.find(
-          (v) =>
-            v.role === (b.role === "manager" ? "manager" : "staff") &&
-            !v.blocked,
-        ),
-      );
+    if (path === "/demo") {
+      const current = model();
+      let candidate = s.users.find(v => v.role === (b.role === "manager" ? "manager" : "staff") &&
+        !v.blocked && (v.role !== "staff" || person(current,v)?.active));
+      if (!candidate && b.role !== "manager") {
+        const p = current.people.find(p=>p.active);
+        check(p, "Нет активных сотрудников в демо. Войдите руководителем и сбросьте демо или добавьте сотрудника.");
+        candidate = { id: randomUUID(), role:"staff", name:p.name, person:identity(p) };
+        s.users.push(candidate);
+      }
+      check(candidate, "Демонстрационная учётная запись недоступна");
+      return enter(candidate);
+    }
     if (path === "/setup") {
       check(
         !root && !s.users.length && b.name?.trim(),

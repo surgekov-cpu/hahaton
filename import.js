@@ -18,13 +18,15 @@ const at = (t) => {
   return Number(v.split(":")[0]) * 2 + Number(v.split(":")[1]) / 30;
 };
 const date = (v) => {
-  const d = v instanceof Date ? v.toISOString().slice(0, 10) : String(v);
-  check(/^\d{4}-\d\d-\d\d$/.test(d) && add(d, 0) === d, "Некорректная дата");
+  const d = v instanceof Date && Number.isFinite(v.getTime()) ? v.toISOString().slice(0, 10) : String(v);
+  check(/^\d{4}-\d\d-\d\d$/.test(d) && Number.isFinite(Date.parse(d)) && add(d, 0) === d, "Некорректная дата");
   return d;
 };
 export async function parse(file) {
-  const sheets = await read(file),
-    m = empty(),
+  let sheets;
+  try { sheets = await read(file); }
+  catch(e) { throw Error("Не удалось прочитать Excel. Проверьте, что файл XLSX не пустой, не повреждён и не защищён паролем."); }
+  const m = empty(),
     ids = new Map(),
     days = new Set();
   function each(sheet, headers, fn) {
