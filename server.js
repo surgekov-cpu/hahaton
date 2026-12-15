@@ -298,6 +298,24 @@ function run(req, res, path, b, url) {
       deny();
     }
     const admin = u.role === "root";
+    if (path === "/demo-reset") {
+      if (!isDemo || u.role !== "manager") deny();
+      check(b.base === latest(), "Обновите график");
+      const fresh = demo();
+      save("Демонстрационные данные", fresh);
+      db.prepare("DELETE FROM versions WHERE id <> ?").run(latest());
+      for (const v of s.users)
+        if (v.role === "staff") invalidate(v.id);
+      s.users = [u];
+      s.requests = [];
+      s.notes = [];
+      s.books = {};
+      s.audit = [];
+      syncPeople(s, fresh, true);
+      publish(s, fresh, { from: fresh.days[0], to: fresh.days.at(-1), teams: depts(fresh) }, latest());
+      audit("Сброс демонстрационных данных");
+      return { id: latest(), m: fresh, history: db.prepare("SELECT id,stamp,title FROM versions ORDER BY id DESC").all() };
+    }
     if (path === "/panel")
       return {
         users: s.users.filter((v) => admin || v.role === "staff").map(safe),
@@ -513,7 +531,6 @@ createServer(async (req, res) => {
         const me = run(req, res, "/me", {}, url);
         if (
           !me.user ||
-          me.demo ||
           me.user.role === "staff" ||
           me.context !== req.headers["x-context"]
         )
