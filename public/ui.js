@@ -301,7 +301,7 @@ function dayCell(p, date, slot) {
       " · " +
       label +
       (work
-        ? " · " + x.to + (x.l ? " · обед " + time(x.l) + "–" + time(x.r) : "")
+        ? (x.to !== p.dept ? " · Замещение: " + p.dept + " → " + x.to : " · Отдел: " + x.to) + (x.l ? " · обед " + time(x.l) + "–" + time(x.r) : "")
         : ""),
   );
 }
